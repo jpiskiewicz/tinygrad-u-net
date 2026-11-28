@@ -41,7 +41,7 @@ def validate(model: UNet, dataset: list[Tensor]) -> float:
 
 
 @TinyJit
-def tiny_step(example: Tensor, label: Tensor, model: UNet, optimizer: Optimizer) -> Tensor:
+def tiny_step(example: Tensor, label: Tensor, model: UNet, optimizer: Optimizer, total_loss: Tensor):
     optimizer.zero_grad()
     logits = model(example)
 
@@ -71,13 +71,13 @@ def tiny_step(example: Tensor, label: Tensor, model: UNet, optimizer: Optimizer)
     loss = tversky_loss
     loss.backward()
     optimizer.step()
-    return loss
+    total_loss.assign(total_loss + loss.detach()).realize()
 
 
 def train_epoch(model: UNet, dataset: list[Tensor], optimizer: Optimizer, beam: bool) -> float:
     """Train for one epoch"""
     
-    total_loss = 0.0
+    total_loss = Tensor.zeros(1, dtype=dtypes.float32).contiguous().realize()
     l = int(dataset[0].shape[0])
     indices = list(range(l))
     shuffle(indices)
@@ -86,11 +86,10 @@ def train_epoch(model: UNet, dataset: list[Tensor], optimizer: Optimizer, beam: 
       for i in tqdm(indices, desc="Training"):
         # Using Tensor.clone() before passing the tenors as parameters as per https://github.com/tinygrad/tinygrad/blob/master/tinygrad/engine/jit.py#L91
         example, label = dataset[0][i].clone(), dataset[1][i].clone()
-        loss = tiny_step(example, label, model, optimizer)
+        tiny_step(example, label, model, optimizer, total_loss)
         # TODO: Print the gradients here to check whether they are diminishing.
-        total_loss += loss.item()
     
-    return total_loss / l
+    return total_loss.item() / l
 
 
 def choose_preview_image() -> str | None:
