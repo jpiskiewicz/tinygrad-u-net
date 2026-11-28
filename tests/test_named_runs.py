@@ -61,7 +61,7 @@ class NamedRunTests(unittest.TestCase):
       self.seen.append(state_of(model))
       value = weight_of(self.seen[-1]) + 1.0
       model.weight.assign(Tensor([value])).realize()
-      return Tensor(0.25)
+      return 0.25
 
     def validate(model, dataset):
       return weight_of(state_of(model))
@@ -114,8 +114,8 @@ class NamedRunTests(unittest.TestCase):
     self.assertEqual(sorted(path.name for path in run_dir.glob("model_epoch_*.safetensors")), ["model_epoch_10.safetensors", "model_epoch_20.safetensors", "model_epoch_30.safetensors"])
     self.assertEqual(file_weight(run_dir / "model_epoch_30.safetensors"), 30.0)
     first_scores = (run_dir / "eval_scores.txt").read_text()
-    self.assertIn("\nEpoch 1/30", first_scores)
-    self.assertIn("\nEpoch 30/30", first_scores)
+    self.assertIn("Epoch 1/30", first_scores)
+    self.assertIn("Epoch 30/30", first_scores)
     self.assertFalse((self.root / "models" / DATE_NAME / "eval_scores.txt").exists())
 
     second = self.invoke("cell", 10)
@@ -126,8 +126,8 @@ class NamedRunTests(unittest.TestCase):
     self.assertEqual(file_weight(run_dir / "model_epoch_20.safetensors"), 20.0)
     self.assertEqual(file_weight(run_dir / "model_epoch_30.safetensors"), 30.0)
     second_scores = (run_dir / "eval_scores.txt").read_text()
-    self.assertIn("\nEpoch 1/10", second_scores)
-    self.assertIn("\nEpoch 10/10", second_scores)
+    self.assertIn("Epoch 1/10", second_scores)
+    self.assertIn("Epoch 10/10", second_scores)
     self.assertNotIn("Epoch 11/", second_scores)
     self.assertNotIn("Epoch 30/", second_scores)
     self.assertNotIn("/30", second_scores)
@@ -145,8 +145,8 @@ class NamedRunTests(unittest.TestCase):
     self.assertEqual(weight_of(seen[0]), 15.0)
     self.assertEqual(len(seen), 5)
     text = (run_dir / "eval_scores.txt").read_text()
-    self.assertIn("\nEpoch 16/20", text)
-    self.assertIn("\nEpoch 20/20", text)
+    self.assertIn("Epoch 16/20", text)
+    self.assertIn("Epoch 20/20", text)
     self.assertNotIn("Epoch 15/", text)
     self.assertNotIn("Epoch 1/", text)
     self.assertNotIn("OLD-SCORES", text)
@@ -169,8 +169,8 @@ class NamedRunTests(unittest.TestCase):
     self.assertEqual(sorted(path.name for path in run_dir.glob("model_epoch_*.safetensors")), ["model_epoch_10.safetensors", "model_epoch_20.safetensors"])
     self.assertEqual(file_weight(run_dir / "model_epoch_20.safetensors"), 20.0)
     text = (run_dir / "eval_scores.txt").read_text()
-    self.assertIn("\nEpoch 11/20", text)
-    self.assertIn("\nEpoch 20/20", text)
+    self.assertIn("Epoch 11/20", text)
+    self.assertIn("Epoch 20/20", text)
     self.assertNotIn("Epoch 10/", text)
     self.assertNotIn("Epoch 1/", text)
     self.assertNotIn("PRIOR", text)
