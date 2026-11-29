@@ -9,7 +9,7 @@ from tinygrad.device import Device
 from tinygrad.dtype import dtypes
 from tinygrad.nn.state import safe_load, safe_save
 from tinygrad.tensor import Tensor
-from tinygrad.helpers import tqdm, Context
+from tinygrad.helpers import tqdm
 from tinygrad_unet.util import make_8bit
 from tinygrad.uop.ops import sint
 from random import shuffle, choice, random
@@ -231,8 +231,6 @@ class SmoothDeform(TensorTransform):
   def __init__(self, strength: float):
     super().__init__(strength)
     KERNEL_SIZE = 3
-    # with Context(BEAM=0):
-    #   self.kernel = Tensor.normal((KERNEL_SIZE, KERNEL_SIZE, 2), mean=0, std=10 * self.strength, dtype=dtypes.float16).realize()
     self.kernel = Tensor(np.random.normal(loc=0, scale=10 * strength, size=(KERNEL_SIZE, KERNEL_SIZE, 2)).astype(np.float16), device=Device.DEFAULT).realize()
 
   def source_coords(self, in_size: int, out_size: int) -> Tensor:
