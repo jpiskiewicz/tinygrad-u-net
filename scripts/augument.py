@@ -22,6 +22,9 @@ if __name__ == "__main__":
   dataset = TrivialAugument(load_dataset(args.dataset_location))
   epochs = int(args.epochs)
   for i in range(args.start_epoch, epochs + 1):
+    print(f"Generating dataset for epoch {i}...")
     images, labels = dataset.augument()
+    print("Saving...")
     safe_save({ "images": images, "labels": labels }, f"{args.dataset_location.split('.')[0]}_{i}.safetensors")
+    print("Done.")
   print(f"TrivialAugument script completed. Dataset is ready for {epochs} epochs.")

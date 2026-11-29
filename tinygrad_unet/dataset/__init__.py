@@ -370,7 +370,6 @@ class TrivialAugument:
     return self.apply_tensor(image, mask, transform)
     
   def augument(self) -> list[Tensor]:
-    print("Performing TrivialAugument on the dataset...")
     count = len(self.images)
     shape = (count, 1, 1, SIZE, SIZE)
     images, labels = Tensor.empty(shape, dtype=dtypes.float16).realize(), Tensor.empty(shape, dtype=dtypes.float16).realize()
