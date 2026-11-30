@@ -20,8 +20,8 @@ class DataPoints(TypedDict):
 def extract_run_loss(path: Path) -> DataPoints:
   res: DataPoints = { "epochs": [], "losses": [], "vals": [] }
   with open(path / "eval_scores.txt") as f:
-    lines = f.readlines()[:-1]
-    for line in lines:
+    for line in f:
+      if not line.strip(): continue
       cols = line.split(", ")
       res["epochs"].append(int(cols[0].split(" ")[1].split("/")[0]))
       res["losses"].append(float(cols[1].split(" ")[2]))
