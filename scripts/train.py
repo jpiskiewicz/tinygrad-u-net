@@ -44,34 +44,46 @@ def validate(model: UNet, dataset: list[Tensor]) -> float:
 def tiny_step(example: Tensor, label: Tensor, model: UNet, optimizer: Optimizer, total_loss: Tensor):
     optimizer.zero_grad()
     logits = model(example)
-
-    # smooth = 1e-6
     
+    # Binary crossentropy loss
+    bce_loss = logits.binary_crossentropy_logits(label, reduction="mean")
+
     # Focal loss (based on https://github.com/facebookresearch/fvcore/blob/main/fvcore/nn/focal_loss.py)
     # alpha = 0.999 # This is the weight assigned to the rare class
     # gamma = 3 # This is the focusing factor which decides how important getting right positive predictions is
-    p = logits.sigmoid()
+    # p = logits.sigmoid()
     # bce = logits.binary_crossentropy_logits(label, reduction="none")
     # pt = p * label + (1 - p) * (1 - label)
     # alpha_t = alpha * label + (1 - alpha) * (1 - label)
     # focal_loss = (alpha_t * bce * (1 - pt).pow(gamma)).mean()
+    # loss = focal_loss
 
     # Tversky loss
-    alpha = 0.3 # Weight of false-positives
-    beta = 0.7 # Weight of false-negatives
-    s = (p * label).sum()
-    tversky_loss = 1 - s / (s + alpha * (p * (1 - label)).sum() + beta * ((1 - p) * label).sum())
+    # p = logits.sigmoid()
+    # alpha = 0.3 # Weight of false-positives
+    # beta = 0.7 # Weight of false-negatives
+    # s = (p * label).sum()
+    # tversky_loss = 1 - s / (s + alpha * (p * (1 - label)).sum() + beta * ((1 - p) * label).sum())
+    # loss = tversky_loss
 
     # Continuous DICE Coefficient (paper: https://www.biorxiv.org/content/10.1101/306977v1)
+    # smooth = 1e-6
     # probs = logits.sigmoid()
     # intersect = (probs * label).sum()
     # c = (intersect > 0).where(intersect / ((label * probs.sign()).sum() + smooth), 1)
-    # cdice = (label.sum() + probs.sum() == 0).where(0, 1 - (2 * intersect) / (c * label.sum() + probs.sum() + smooth))
-
-    loss = tversky_loss
+    # cdice_loss = (label.sum() + probs.sum() == 0).where(0, 1 - (2 * intersect) / (c * label.sum() + probs.sum() + smooth))
+    
+    # Soft DICE loss
+    smooth = 1e-6
+    probs = logits.sigmoid()
+    intersect = (probs * label).sum()
+    dice_loss = 1 - (2 * intersect + smooth) / (probs.sum() + label.sum() + smooth)
+    
+    loss = bce_loss * 0.5 + dice_loss * 0.5
+   
     loss.backward()
-    optimizer.step()
     total_loss.assign(total_loss + loss.detach()).realize()
+    optimizer.step()
 
 
 def train_epoch(model: UNet, dataset: list[Tensor], optimizer: Optimizer, beam: bool) -> float:
