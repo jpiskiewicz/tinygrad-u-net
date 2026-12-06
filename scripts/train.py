@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 
+from tinygrad import Variable
 from tinygrad.tensor import Tensor
 from tinygrad.dtype import dtypes
 from tinygrad.engine.jit import TinyJit
@@ -7,7 +8,7 @@ from tinygrad.nn.optim import Adam, Optimizer
 from tinygrad.nn.state import get_parameters, load_state_dict, safe_load, safe_save, get_state_dict
 from tinygrad.helpers import tqdm, Context
 from tinygrad_unet.net import UNet
-from tinygrad_unet.dataset import TRAIN_DATASET, VAL_DATASET, load_dataset
+from tinygrad_unet.dataset import TRAIN_DATASET, load_dataset
 from tinygrad_unet.inference import load_combined_mask, infer_and_overlap
 from datetime import datetime
 from random import shuffle
@@ -93,11 +94,14 @@ def train_epoch(model: UNet, dataset: list[Tensor], optimizer: Optimizer, beam: 
     l = int(dataset[0].shape[0])
     indices = list(range(l))
     shuffle(indices)
+    
+    # Reuse one slice kernel across shuffled indices, including during BEAM tuning.
+    sample_index = Variable("sample_index", 0, l - 1)
 
     with Context(TRAINING=1, BEAM=2 if beam else 0):
       for i in tqdm(indices, desc="Training"):
-        # Using Tensor.clone() before passing the tenors as parameters as per https://github.com/tinygrad/tinygrad/blob/master/tinygrad/engine/jit.py#L91
-        example, label = dataset[0][i].clone(), dataset[1][i].clone()
+        idx = sample_index.bind(i)
+        example, label = dataset[0][idx].clone(), dataset[1][idx].clone()
         tiny_step(example, label, model, optimizer, total_loss)
         # TODO: Print the gradients here to check whether they are diminishing.
     
@@ -179,12 +183,12 @@ if __name__ == "__main__":
   argument_parser.add_argument("run_name")
   argument_parser.add_argument("-e", "--epochs", type=int)
   argument_parser.add_argument("-m", "--model-file")
-  argument_parser.add_argument("-b", "--beam", type=bool, default=True)
+  argument_parser.add_argument("-b", "--beam", type=str.lower, choices=("true", "false", "1", "0"))
   argument_parser.add_argument("-d", "--dataset", default=TRAIN_DATASET)
   args = argument_parser.parse_args()
-
+  beam = args.beam in ("true", "1")
   val_dataset_location = "/".join(args.dataset.split("/")[:-1]) + "/val_dataset.safetensors"
   print(f"Loading validation dataset from {val_dataset_location}...")
   val = load_dataset(val_dataset_location)
   print("Dataset loaded.")
-  run_training(val, args.epochs if args.epochs is not None else EPOCHS, args.model_file, args.beam, args.run_name, dataset_location=args.dataset)
+  run_training(val, args.epochs if args.epochs is not None else EPOCHS, args.model_file, beam, args.run_name, dataset_location=args.dataset)
