@@ -22,31 +22,80 @@ import math
 
 EPOCHS = 500
 SAVE_BEST_DICE_PREDICTION = False
+SMOOTH = 1e-6
 
 
-def validate(model: UNet, dataset: list[Tensor]) -> float:
-    """Validate the model by the means of calculating the DICE coefficient"""
-    total_dice = 0.0
-    l = int(dataset[0].shape[0])
-    
-    @TinyJit
-    def f(example: Tensor, label: Tensor) -> Tensor:
-        pred = model(example)
-        probs = pred.sigmoid()
-        smooth = 1e-6
-        return (2.0 * (probs * label).sum() + smooth) / (probs.sum() + label.sum() + smooth)
-      
-    with Context(TRAINING=0):
-      for idx in tqdm(range(l), desc="Validating"): total_dice += f(dataset[0][idx].clone(), dataset[1][idx].clone()).numpy()
-      
-    return total_dice / l
+def soft_dice(probs: Tensor, label: Tensor) -> Tensor:
+  intersect = (probs * label).sum()
+  return (2.0 * intersect + SMOOTH) / (probs.sum() + label.sum() + SMOOTH)
+
+
+def hard_prediction(probs: Tensor) -> Tensor:
+  return (probs > 0.5).cast(dtypes.float32)
+
+
+def hard_dice(probs: Tensor, label: Tensor) -> Tensor:
+  hard = hard_prediction(probs)
+  intersect = (hard * label).sum()
+  return (2.0 * intersect + SMOOTH) / (hard.sum() + label.sum() + SMOOTH)
+
+
+def precision_recall(probs: Tensor, label: Tensor) -> tuple[Tensor, Tensor]:
+  hard = hard_prediction(probs)
+  tp = (hard * label).sum()
+  precision = (tp + SMOOTH) / (hard.sum() + SMOOTH)
+  recall = (tp + SMOOTH) / (label.sum() + SMOOTH)
+  return precision, recall
+
+
+def format_eval_scores(epoch: int, epochs: int, lr: float, train: dict[str, float], val: dict[str, float]) -> str:
+  train_loss = 0.5 * train["bce"] + 0.5 * (1.0 - train["soft_dice"])
+  return ", ".join([
+    f"Epoch {epoch}/{epochs}",
+    f"Train Loss: {train_loss:.6f}",
+    f"Epoch Validation Dice: {val['soft_dice']:.6f}",
+    f"Learning rate: {lr:.6f}",
+    f"Training BCE: {train['bce']:.6f}",
+    f"Training soft Dice: {train['soft_dice']:.6f}",
+    f"Training hard Dice: {train['hard_dice']:.6f}",
+    f"Validation BCE: {val['bce']:.6f}",
+    f"Validation hard Dice: {val['hard_dice']:.6f}",
+    f"Validation precision: {val['precision']:.6f}",
+    f"Validation recall: {val['recall']:.6f}",
+  ]) + "\n"
+
+
+def validate(model: UNet, dataset: list[Tensor]) -> dict[str, float]:
+  """Validate the model and return BCE, soft/hard Dice, precision, and recall."""
+  totals = [0.0] * 5
+  l = int(dataset[0].shape[0])
+
+  @TinyJit
+  def f(example: Tensor, label: Tensor) -> Tensor:
+    logits = model(example)
+    probs = logits.sigmoid()
+    bce = logits.binary_crossentropy_logits(label, reduction="mean")
+    precision, recall = precision_recall(probs, label)
+    return Tensor.stack(bce, soft_dice(probs, label), hard_dice(probs, label), precision, recall)
+
+  with Context(TRAINING=0):
+    for idx in tqdm(range(l), desc="Validating"):
+      totals = [a + b for a, b in zip(totals, f(dataset[0][idx].clone(), dataset[1][idx].clone()).numpy())]
+
+  return {
+    "bce": totals[0] / l,
+    "soft_dice": totals[1] / l,
+    "hard_dice": totals[2] / l,
+    "precision": totals[3] / l,
+    "recall": totals[4] / l,
+  }
 
 
 @TinyJit
-def tiny_step(example: Tensor, label: Tensor, model: UNet, optimizer: Optimizer, total_loss: Tensor):
+def tiny_step(example: Tensor, label: Tensor, model: UNet, optimizer: Optimizer, total_bce: Tensor, total_soft_dice: Tensor, total_hard_dice: Tensor):
     optimizer.zero_grad()
     logits = model(example)
-    
+
     # Binary crossentropy loss
     bce_loss = logits.binary_crossentropy_logits(label, reduction="mean")
 
@@ -74,28 +123,32 @@ def tiny_step(example: Tensor, label: Tensor, model: UNet, optimizer: Optimizer,
     # intersect = (probs * label).sum()
     # c = (intersect > 0).where(intersect / ((label * probs.sign()).sum() + smooth), 1)
     # cdice_loss = (label.sum() + probs.sum() == 0).where(0, 1 - (2 * intersect) / (c * label.sum() + probs.sum() + smooth))
-    
+
     # Soft DICE loss
-    smooth = 1e-6
     probs = logits.sigmoid()
-    intersect = (probs * label).sum()
-    dice_loss = 1 - (2 * intersect + smooth) / (probs.sum() + label.sum() + smooth)
-    
+    soft_dice_score = soft_dice(probs, label)
+    dice_loss = 1 - soft_dice_score
+    hard_dice_score = hard_dice(probs, label)
+
     loss = bce_loss * 0.5 + dice_loss * 0.5
-   
+
     loss.backward()
-    total_loss.assign(total_loss + loss.detach()).realize()
+    total_bce.assign(total_bce + bce_loss.detach()).realize()
+    total_soft_dice.assign(total_soft_dice + soft_dice_score.detach()).realize()
+    total_hard_dice.assign(total_hard_dice + hard_dice_score.detach()).realize()
     optimizer.step()
 
 
-def train_epoch(model: UNet, dataset: list[Tensor], optimizer: Optimizer, beam: bool) -> float:
-    """Train for one epoch"""
-    
-    total_loss = Tensor.zeros(1, dtype=dtypes.float32).contiguous().realize()
+def train_epoch(model: UNet, dataset: list[Tensor], optimizer: Optimizer, beam: bool) -> dict[str, float]:
+    """Train for one epoch and return average BCE, soft Dice, and hard Dice."""
+
+    total_bce = Tensor.zeros(1, dtype=dtypes.float32).contiguous().realize()
+    total_soft_dice = Tensor.zeros(1, dtype=dtypes.float32).contiguous().realize()
+    total_hard_dice = Tensor.zeros(1, dtype=dtypes.float32).contiguous().realize()
     l = int(dataset[0].shape[0])
     indices = list(range(l))
     shuffle(indices)
-    
+
     # Reuse one slice kernel across shuffled indices, including during BEAM tuning.
     sample_index = Variable("sample_index", 0, l - 1)
 
@@ -103,10 +156,14 @@ def train_epoch(model: UNet, dataset: list[Tensor], optimizer: Optimizer, beam: 
       for i in tqdm(indices, desc="Training"):
         idx = sample_index.bind(i)
         example, label = dataset[0][idx].clone(), dataset[1][idx].clone()
-        tiny_step(example, label, model, optimizer, total_loss)
+        tiny_step(example, label, model, optimizer, total_bce, total_soft_dice, total_hard_dice)
         # TODO: Print the gradients here to check whether they are diminishing.
-    
-    return total_loss.item() / l
+
+    return {
+      "bce": total_bce.item() / l,
+      "soft_dice": total_soft_dice.item() / l,
+      "hard_dice": total_hard_dice.item() / l,
+    }
 
 
 def choose_preview_image() -> str | None:
@@ -116,30 +173,30 @@ def choose_preview_image() -> str | None:
     for example in examples:
         if (load_combined_mask(example).max() > 0).numpy(): return example
     return None
-    
+
 
 def get_latest_dataset(i: int, dataset_location: str) -> str:
   if i == 1: return dataset_location
   augumented_datasets = glob.glob(f"{dataset_location.split('.')[0]}_*.safetensors")
   if len(augumented_datasets) == 0: return dataset_location
   return sorted(augumented_datasets, key=lambda x: int(re.search(r'_(\d+)', x).group(1)))[:i-1][-1]
-    
+
 
 def load_augumented_dataset(i: int, dataset_location: str) -> list[Tensor]:
   dataset_file = get_latest_dataset(i, dataset_location)
   print(f'For this epoch using the dataset from "{dataset_file}".')
   return load_dataset(dataset_file)
-  
-  
-def update_lr(optimizer, epoch, epochs):
-  """Cosine decay"""
-  
-  lr_max = 1e-4
-  lr_min = 1e-5
-  
-  lr = lr_min + 0.5 * (lr_max - lr_min) * (1 + math.cos(math.pi * epoch / epochs))
-  
-  optimizer.lr.assign(lr).realize()
+
+
+# def update_lr(optimizer, epoch, epochs):
+#   """Cosine decay"""
+#
+#   lr_max = 1e-4
+#   lr_min = 1e-5
+#
+#   lr = lr_min + 0.5 * (lr_max - lr_min) * (1 + math.cos(math.pi * epoch / epochs))
+#
+#   optimizer.lr.assign(lr).realize()
 
 
 def run_training(val: list[Tensor], epochs: int, model_file: str | None, beam: bool, run_name: str, pred_basedir: str = "predictions", dataset_location: str = TRAIN_DATASET, runs_root: str | Path = "runs"):
@@ -157,17 +214,17 @@ def run_training(val: list[Tensor], epochs: int, model_file: str | None, beam: b
   dice = 0
   largest_dice = 0
   start_epoch = 1 if model_file is None else int(Path(model_file).name.split("_")[2][:-12]) + 1
+  scores_path = run_dir / "eval_scores.txt"
   for i in range(start_epoch, epochs+1):
     epoch_msg = f"Epoch {i}/{epochs}"
     print(epoch_msg)
     train = load_augumented_dataset(i, dataset_location)
-    train_loss = train_epoch(model, train, optim, beam)
-    train_loss_msg = f"Train Loss: {train_loss:.6f}"
-    print(train_loss_msg)
-    dice = validate(model, val)
-    val_msg = ", ".join([epoch_msg, train_loss_msg, f"Epoch Validation Dice: {dice:.6f}\n"])
-    print(val_msg)
-    scores_path = run_dir / "eval_scores.txt"
+    train_metrics = train_epoch(model, train, optim, beam)
+    val_metrics = validate(model, val)
+    dice = val_metrics["soft_dice"]
+    lr = float(optim.lr.numpy().reshape(-1)[0])
+    val_msg = format_eval_scores(i, epochs, lr, train_metrics, val_metrics)
+    print(val_msg, end="")
     scores_path.parent.mkdir(parents=True, exist_ok=True)
     with open(scores_path, "w" if i == start_epoch else "a") as f: f.write(val_msg)
     if i % 10 == 0:
@@ -183,7 +240,7 @@ def run_training(val: list[Tensor], epochs: int, model_file: str | None, beam: b
         largest_dice = dice
         if SAVE_BEST_DICE_PREDICTION:
             with Context(TRAINING=0): infer_and_overlap(model, preview_image, pred_basedir + "/best_dice", i)
-    update_lr(optim, i, epochs)
+    # update_lr(optim, i, epochs)
 
 
 if __name__ == "__main__":

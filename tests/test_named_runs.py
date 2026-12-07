@@ -61,10 +61,11 @@ class NamedRunTests(unittest.TestCase):
       self.seen.append(state_of(model))
       value = weight_of(self.seen[-1]) + 1.0
       model.weight.assign(Tensor([value])).realize()
-      return 0.25
+      return {"bce": 0.25, "soft_dice": 0.50, "hard_dice": 0.40}
 
     def validate(model, dataset):
-      return weight_of(state_of(model))
+      soft_dice = weight_of(state_of(model))
+      return {"bce": 0.10, "soft_dice": soft_dice, "hard_dice": 0.30, "precision": 0.40, "recall": 0.50}
 
     def wrapped_load(fn):
       path = Path(fn)
@@ -116,6 +117,11 @@ class NamedRunTests(unittest.TestCase):
     first_scores = (run_dir / "eval_scores.txt").read_text()
     self.assertIn("Epoch 1/30", first_scores)
     self.assertIn("Epoch 30/30", first_scores)
+    self.assertIn("Train Loss: 0.375000", first_scores)
+    self.assertIn("Epoch Validation Dice: 30.000000", first_scores)
+    self.assertIn("Learning rate: 0.000100", first_scores)
+    self.assertIn("Training BCE: 0.250000", first_scores)
+    self.assertIn("Validation precision: 0.400000", first_scores)
     self.assertFalse((self.root / "models" / DATE_NAME / "eval_scores.txt").exists())
 
     second = self.invoke("cell", 10)
