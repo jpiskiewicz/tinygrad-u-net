@@ -17,6 +17,7 @@ import argparse
 import json
 import glob
 import re
+import math
 
 
 EPOCHS = 500
@@ -128,6 +129,17 @@ def load_augumented_dataset(i: int, dataset_location: str) -> list[Tensor]:
   dataset_file = get_latest_dataset(i, dataset_location)
   print(f'For this epoch using the dataset from "{dataset_file}".')
   return load_dataset(dataset_file)
+  
+  
+def update_lr(optimizer, epoch, epochs):
+  """Cosine decay"""
+  
+  lr_max = 1e-4
+  lr_min = 1e-5
+  
+  lr = lr_min + 0.5 * (lr_max - lr_min) * (1 + math.cos(math.pi * epoch / epochs))
+  
+  optimizer.lr.assign(lr).realize()
 
 
 def run_training(val: list[Tensor], epochs: int, model_file: str | None, beam: bool, run_name: str, pred_basedir: str = "predictions", dataset_location: str = TRAIN_DATASET, runs_root: str | Path = "runs"):
@@ -171,6 +183,7 @@ def run_training(val: list[Tensor], epochs: int, model_file: str | None, beam: b
         largest_dice = dice
         if SAVE_BEST_DICE_PREDICTION:
             with Context(TRAINING=0): infer_and_overlap(model, preview_image, pred_basedir + "/best_dice", i)
+    update_lr(optim, i, epochs)
 
 
 if __name__ == "__main__":
