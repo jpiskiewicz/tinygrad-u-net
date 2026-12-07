@@ -183,7 +183,7 @@ if __name__ == "__main__":
   argument_parser.add_argument("run_name")
   argument_parser.add_argument("-e", "--epochs", type=int)
   argument_parser.add_argument("-m", "--model-file")
-  argument_parser.add_argument("-b", "--beam", type=str.lower, choices=("true", "false", "1", "0"))
+  argument_parser.add_argument("-b", "--beam", type=str.lower, choices=("true", "false", "1", "0"), default="true")
   argument_parser.add_argument("-d", "--dataset", default=TRAIN_DATASET)
   args = argument_parser.parse_args()
   beam = args.beam in ("true", "1")
