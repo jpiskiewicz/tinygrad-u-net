@@ -17,7 +17,6 @@ import argparse
 import json
 import glob
 import re
-import math
 
 
 EPOCHS = 500
