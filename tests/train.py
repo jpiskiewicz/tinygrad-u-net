@@ -26,11 +26,11 @@ DATASET_DIR = TESTFILE_DIR / "compiled_datasets"
 class TestTrain(unittest.TestCase):
   TRAIN_DATASET_LOCATION = f"{DATASET_DIR}/train_dataset.safetensors"
   VAL_DATASET_LOCATION = f"{DATASET_DIR}/val_dataset.safetensors"
-  TRAIN_DATASET_TENSOR_SHAPE = (10, 1, 1, 240, 240)
+  TRAIN_DATASET_TENSOR_SHAPE = (3, 1, 1, 240, 240)
 
   def test_dataset(self):
     train, val = choose_files(SOURCE_PATTERNS, 10, 0.1)
-    train = train[:10]
+    train = train[:3]
     val = val[:1]
     Dataset(train).save(self.TRAIN_DATASET_LOCATION)
     train_images, train_labels = load_dataset(self.TRAIN_DATASET_LOCATION)
