@@ -327,6 +327,10 @@ class SmoothDeform(TensorTransform):
     return cast(TensorPair, self.smooth_deform(self.kernel, image, mask))
 
 
+type TransformClass = type[Rotate] | type[Zoom] | type[Translate] | type[SmoothDeform]
+TRANSFORMATIONS: dict[str, TransformClass] = {cls.__name__: cls for cls in (Rotate, Zoom, Translate, SmoothDeform)}
+
+
 class TrivialAugument:
   """
   This class is to be used in a separate script than the one that contains the training routine.
@@ -334,11 +338,12 @@ class TrivialAugument:
   saved in new .safetensors files which then will be ingested by the training routine.
   The whole thing is to run in a separate thread so that it doesn't slow down the training process.
   """
-  def __init__(self, dataset: list[Tensor], transform_strength: Callable[[], float] = random):
+  def __init__(self, dataset: list[Tensor], transform_strength: Callable[[], float] = random, *, transformations: list[TransformClass] | None = None):
     # Convert tensors to PIL images
     self.image_tensors, self.label_tensors = dataset[0], dataset[1]
     self.images, self.labels = [Image.fromarray(make_8bit(x)) for x in self.image_tensors], [Image.fromarray(make_8bit(x)) for x in self.label_tensors]
-    self.transformations = [Rotate, Zoom, Translate, SmoothDeform]
+    self.transformations = list(TRANSFORMATIONS.values()) if transformations is None else transformations
+    if len(self.transformations) == 0: raise ValueError("at least one transformation must be enabled")
     self.transform_strength = transform_strength
 
   def convert_img_to_out_tensor(self, x: Image.Image) -> Tensor:
