@@ -2,6 +2,13 @@
 
 set -euo pipefail
 
+# Install the local package only when it is not already available.
+if ! python3 -m pip show tinygrad_unet >/dev/null 2>&1; then
+  python3 -m venv .env
+  source .env/bin/activate
+  python3 -m pip install .
+fi
+
 python3 tests/test_named_runs.py
 mkdir -p tests/data tests/compiled_datasets
 python3 extra/cell_dataset_generator.py
