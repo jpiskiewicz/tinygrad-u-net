@@ -254,10 +254,11 @@ if __name__ == "__main__":
   argument_parser.add_argument("-m", "--model-file")
   argument_parser.add_argument("-b", "--beam", type=str.lower, choices=("true", "false", "1", "0"), default="true")
   argument_parser.add_argument("-d", "--dataset", default=TRAIN_DATASET)
+  argument_parser.add_argument("-r", "--runs-root", default="runs", help="directory that holds training runs")
   args = argument_parser.parse_args()
   beam = args.beam in ("true", "1")
   val_dataset_location = "/".join(args.dataset.split("/")[:-1]) + "/val_dataset.safetensors"
   print(f"Loading validation dataset from {val_dataset_location}...")
   val = load_dataset(val_dataset_location)
   print("Dataset loaded.")
-  run_training(val, args.epochs if args.epochs is not None else EPOCHS, args.model_file, beam, args.run_name, dataset_location=args.dataset)
+  run_training(val, args.epochs if args.epochs is not None else EPOCHS, args.model_file, beam, args.run_name, dataset_location=args.dataset, runs_root=args.runs_root)
