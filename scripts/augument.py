@@ -9,6 +9,7 @@ It saves it then in the location from which the train script picks it up.
 from tinygrad_unet.dataset import TRAIN_DATASET, load_dataset, TrivialAugument
 from tinygrad.nn.state import safe_save
 from argparse import ArgumentParser
+from random import random
 
 if __name__ == "__main__":
   argument_parser = ArgumentParser(
@@ -17,9 +18,11 @@ if __name__ == "__main__":
   )
   argument_parser.add_argument("-d", "--dataset-location", default=TRAIN_DATASET)
   argument_parser.add_argument("-s", "--start-epoch", type=int, default=2)
+  argument_parser.add_argument("-t", "--max-transform-strength", type=float, default=1.0, help="Sample each transform's strength uniformly from [0, this value]. 1 is the historical maximum.")
   argument_parser.add_argument("epochs", type=int)
   args = argument_parser.parse_args()
-  dataset = TrivialAugument(load_dataset(args.dataset_location))
+  if args.max_transform_strength < 0: argument_parser.error("max transform strength must be >= 0")
+  dataset = TrivialAugument(load_dataset(args.dataset_location), lambda: random() * args.max_transform_strength)
   epochs = int(args.epochs)
   for i in range(args.start_epoch, epochs + 1):
     print(f"Generating dataset for epoch {i}...")
