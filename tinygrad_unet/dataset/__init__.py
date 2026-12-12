@@ -12,12 +12,12 @@ from tinygrad.tensor import Tensor
 from tinygrad.helpers import tqdm
 from tinygrad_unet.util import make_8bit
 from tinygrad.uop.ops import sint
-from random import shuffle, choice, random
+from random import shuffle, choice, random, seed as seed_random
 from PIL import Image, ImageFilter
 import numpy as np
 from concurrent.futures import ProcessPoolExecutor
 from abc import ABC, abstractmethod
-from typing import cast, Callable, override, final
+from typing import cast, Callable, override, final, Sequence
 import math
 
 
@@ -385,4 +385,52 @@ class TrivialAugument:
       labels[tensor_index].assign(label)
       images.realize(labels)
     return [images, labels]
-      
+
+
+def augumented_dataset_path(dataset_location: str, epoch: int) -> str:
+  """Path used by the augument script / train pickup for a given epoch."""
+  return f"{dataset_location.split('.')[0]}_{epoch}.safetensors"
+
+
+def _epoch_rng_seed(base_seed: int, epoch: int) -> int:
+  # Keep in uint32 range for numpy; mix epoch so parallel workers never share a stream.
+  return (base_seed + epoch * 1_000_003) & 0xFFFFFFFF
+
+
+def run_augument_epoch(
+  epoch: int,
+  dataset_location: str,
+  max_transform_strength: float = 1.0,
+  transformation_names: Sequence[str] | None = None,
+  base_seed: int | None = None,
+) -> int:
+  """
+  Load the base dataset, run one TrivialAugument pass, and save epoch output.
+
+  Intended for process-pool workers (spawn). Each call initializes its own tinygrad
+  device state. When base_seed is set, both `random` and `numpy.random` are seeded
+  per epoch so parallel workers do not emit identical augmentations.
+  """
+  if base_seed is not None:
+    epoch_seed = _epoch_rng_seed(base_seed, epoch)
+    seed_random(epoch_seed)
+    np.random.seed(epoch_seed)
+
+  transformations: list[TransformClass] | None = None
+  if transformation_names is not None:
+    unknown = [name for name in transformation_names if name not in TRANSFORMATIONS]
+    if len(unknown) > 0:
+      raise ValueError(f"unknown transformation(s): {', '.join(unknown)}")
+    transformations = [TRANSFORMATIONS[name] for name in transformation_names]
+
+  print(f"Generating dataset for epoch {epoch}...", flush=True)
+  dataset = TrivialAugument(
+    load_dataset(dataset_location),
+    lambda: random() * max_transform_strength,
+    transformations=transformations,
+  )
+  images, labels = dataset.augument()
+  print("Saving...", flush=True)
+  safe_save({"images": images, "labels": labels}, augumented_dataset_path(dataset_location, epoch))
+  print("Done.", flush=True)
+  return epoch
