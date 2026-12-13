@@ -6,10 +6,9 @@ and performs TrivialAugument on the input dataset.
 It saves it then in the location from which the train script picks it up.
 """
 
-from tinygrad_unet.dataset import TRAIN_DATASET, TRANSFORMATIONS, TransformClass, load_dataset, TrivialAugument
-from tinygrad.nn.state import safe_save
+from tinygrad_unet.dataset import TRAIN_DATASET, TRANSFORMATIONS, TransformClass
+from tinygrad_unet.dataset.augument_pipeline import default_workers, run_augument_pipeline
 from argparse import ArgumentParser, ArgumentTypeError
-from random import random
 
 def parse_transformations(value: str) -> list[TransformClass]:
   names = [name.strip() for name in value.split(",") if name.strip()]
@@ -21,6 +20,13 @@ def parse_transformations(value: str) -> list[TransformClass]:
     raise ArgumentTypeError(f"unknown transformation(s): {', '.join(unknown)}; choose from {choices}")
   return list(dict.fromkeys(lookup[name.lower()] for name in names))
 
+
+def parse_workers(value: str) -> int:
+  workers = int(value)
+  if workers < 1: raise ArgumentTypeError("workers must be >= 1")
+  return workers
+
+
 if __name__ == "__main__":
   argument_parser = ArgumentParser(
     prog="Dataset augumentation script",
@@ -30,15 +36,17 @@ if __name__ == "__main__":
   argument_parser.add_argument("-s", "--start-epoch", type=int, default=2)
   argument_parser.add_argument("-m", "--max-transform-strength", type=float, default=1.0, help="Sample each transform's strength uniformly from [0, this value]. 1 is the historical maximum.")
   argument_parser.add_argument("-t", "--transformations", type=parse_transformations, help=f"Comma-separated list of enabled transformations ({', '.join(TRANSFORMATIONS)}). Defaults to all.")
+  argument_parser.add_argument("-w", "--workers", type=parse_workers, default=None, help="CPU process-pool size for ImageTransform jobs (spawn). Default: CPU count. TensorTransforms run sequentially in the main process.")
   argument_parser.add_argument("epochs", type=int)
   args = argument_parser.parse_args()
   if args.max_transform_strength < 0: argument_parser.error("max transform strength must be >= 0")
-  dataset = TrivialAugument(load_dataset(args.dataset_location), lambda: random() * args.max_transform_strength, transformations=args.transformations)
-  epochs = int(args.epochs)
-  for i in range(args.start_epoch, epochs + 1):
-    print(f"Generating dataset for epoch {i}...")
-    images, labels = dataset.augument()
-    print("Saving...")
-    safe_save({ "images": images, "labels": labels }, f"{args.dataset_location.split('.')[0]}_{i}.safetensors")
-    print("Done.")
-  print(f"TrivialAugument script completed. Dataset is ready for {epochs} epochs.")
+  workers = default_workers() if args.workers is None else args.workers
+  run_augument_pipeline(
+    dataset_location=args.dataset_location,
+    start_epoch=args.start_epoch,
+    epochs=int(args.epochs),
+    max_transform_strength=args.max_transform_strength,
+    transformations=args.transformations,
+    workers=workers,
+  )
+  print(f"TrivialAugument script completed. Dataset is ready for {int(args.epochs)} epochs.")
