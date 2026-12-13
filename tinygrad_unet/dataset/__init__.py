@@ -12,18 +12,17 @@ from tinygrad.tensor import Tensor
 from tinygrad.helpers import tqdm
 from tinygrad_unet.util import make_8bit
 from tinygrad.uop.ops import sint
-from random import shuffle, choice, random, seed as seed_random
+from random import shuffle, choice, random
 from PIL import Image, ImageFilter
 import numpy as np
 from concurrent.futures import ProcessPoolExecutor
 from abc import ABC, abstractmethod
-from typing import cast, Callable, override, final, Sequence
-import math
+from typing import cast, Callable, override, final
+from tinygrad_unet.dataset.image_ops import SIZE, ImageTransform, Rotate, Zoom, Translate, apply_image_transform_to_float16
 
 
 TRAINING_SIZE = 750
 VALIDATION_PART = 0.1
-SIZE = 240
 TRAIN_DATASET = "compiled_datasets/train/train_dataset.safetensors"
 VAL_DATASET = "compiled_datasets/train/val_dataset.safetensors"
 FILTER = ImageFilter.MedianFilter(size=21)
@@ -112,118 +111,10 @@ type ImagePair = tuple[Image.Image, Image.Image]
 type TensorPair = tuple[Tensor, Tensor]
 
 
-class ImageTransform(Transform[Image.Image], ABC):
-  @override
-  @abstractmethod
-  def apply(self, image: Image.Image, mask: Image.Image) -> ImagePair: pass
-
-
 class TensorTransform(Transform[Tensor], ABC):
   @override
   @abstractmethod
   def apply(self, image: Tensor, mask: Tensor) -> TensorPair: pass
-
-@final
-class Rotate(ImageTransform):
-  def apply_one(self, image: Image.Image) -> Image.Image:
-    angle = self.strength * 45
-    # Original dimensions
-    w, h = image.size
-
-    # Convert angle to radians for math functions
-    angle_rad = math.radians(angle)
-
-    # Compute the expanded bounding box size after rotation (for the canvas)
-    cos_a = abs(math.cos(angle_rad))
-    sin_a = abs(math.sin(angle_rad))
-    new_w = int(math.ceil(w * cos_a + h * sin_a))
-    new_h = int(math.ceil(w * sin_a + h * cos_a))
-
-    # Perform the rotation with expansion (transparent fill for corners)
-    rotated = image.rotate(angle, resample=Image.BICUBIC, expand=True)
-
-    width_is_longer = w >= h
-    side_long, side_short = (w, h) if width_is_longer else (h, w)
-
-    sin_a_val, cos_a_val = abs(math.sin(angle_rad)), abs(math.cos(angle_rad))
-
-    if side_short <= 2.0 * sin_a_val * cos_a_val * side_long or abs(sin_a_val - cos_a_val) < 1e-10:
-        # Half-constrained: two crop corners touch the longer side
-        x = 0.5 * side_short
-        wr, hr = (x / sin_a_val, x / cos_a_val) if width_is_longer else (x / cos_a_val, x / sin_a_val)
-    else:
-        # Fully-constrained: crop touches all 4 sides
-        cos_2a = cos_a_val * cos_a_val - sin_a_val * sin_a_val
-        wr = (w * cos_a_val - h * sin_a_val) / cos_2a
-        hr = (h * cos_a_val - w * sin_a_val) / cos_2a
-
-    # Ensure positive dimensions and round to int
-    wr = max(0, int(math.floor(wr)))
-    hr = max(0, int(math.floor(hr)))
-
-    # Crop from the center of the rotated image
-    left = (new_w - wr) // 2
-    top = (new_h - hr) // 2
-    right = left + wr
-    bottom = top + hr
-
-    cropped = rotated.crop((left, top, right, bottom))
-
-    return cropped
-
-  @override
-  def apply(self, image: Image.Image, mask: Image.Image) -> ImagePair:
-    return self.apply_one(image), self.apply_one(mask)
-
-
-@final
-class Zoom(ImageTransform):
-  def __init__(self, strength: float):
-    super().__init__(strength)
-    crop = SIZE * self.strength * 0.25
-    self.border = crop // 2
-
-  def apply_one(self, image: Image.Image) -> Image.Image:
-    return image.crop((self.border, self.border, SIZE - self.border, SIZE - self.border))
-
-  @override
-  def apply(self, image: Image.Image, mask: Image.Image) -> ImagePair: return self.apply_one(image), self.apply_one(mask)
-
-
-@final
-class Translate(ImageTransform):
-  def __init__(self, strength: float):
-    super().__init__(strength)
-
-    size = SIZE          # since square → width = height
-    max_shift = size * 0.25     # 25% of side length
-
-    # Angle: 0° = right, 90° = down, 180° = left, 270° = up
-    angle_deg = self.strength * 360
-    angle_rad = math.radians(angle_deg)
-
-    # Displacement vector (positive = content moves in that direction)
-    dx = math.cos(angle_rad) * max_shift   # x: positive = right
-    dy = math.sin(angle_rad) * max_shift   # y: positive = down
-
-    # Crop amounts (we crop opposite to movement direction)
-    left   = max(0,  dx)     # crop left   when moving content right
-    right  = max(0, -dx)     # crop right  when moving content left
-    top    = max(0,  dy)     # crop top    when moving content down
-    bottom = max(0, -dy)     # crop bottom when moving content up
-
-    # Create crop box (all values are safe since max_shift = 0.25×size)
-    self.crop_box = (
-        int(left),           # left
-        int(top),            # top
-        int(size - right),   # right
-        int(size - bottom)   # bottom
-    )
-
-
-  @override
-  def apply(self, image: Image.Image, mask: Image.Image) -> ImagePair:
-    return image.crop(self.crop_box), mask.crop(self.crop_box)
 
 
 @final
@@ -350,10 +241,8 @@ class TrivialAugument:
     return (Tensor(make_array(x)).cast(dtypes.float16) / 255).reshape(1, 1, SIZE, SIZE)
 
   def apply_image(self, img: Image.Image, mask: Image.Image, transform: ImageTransform) -> TensorPair:
-    transformed_img, transformed_mask = transform.apply(img, mask)
-    transformed_img = transformed_img.resize((SIZE, SIZE), Image.Resampling.BICUBIC)
-    transformed_mask = transformed_mask.resize((SIZE, SIZE), Image.Resampling.NEAREST)
-    out = self.convert_img_to_out_tensor(transformed_img), self.convert_img_to_out_tensor(transformed_mask)
+    img_f, mask_f = apply_image_transform_to_float16(type(transform).__name__, transform.strength, make_array(img), make_array(mask))
+    out = Tensor(img_f).reshape(1, 1, SIZE, SIZE), Tensor(mask_f).reshape(1, 1, SIZE, SIZE)
     return cast(TensorPair, out)
 
   def apply_tensor(self, img: Tensor, mask: Tensor, transform: TensorTransform) -> TensorPair: return transform.apply(img, mask)
@@ -385,52 +274,3 @@ class TrivialAugument:
       labels[tensor_index].assign(label)
       images.realize(labels)
     return [images, labels]
-
-
-def augumented_dataset_path(dataset_location: str, epoch: int) -> str:
-  """Path used by the augument script / train pickup for a given epoch."""
-  return f"{dataset_location.split('.')[0]}_{epoch}.safetensors"
-
-
-def _epoch_rng_seed(base_seed: int, epoch: int) -> int:
-  # Keep in uint32 range for numpy; mix epoch so parallel workers never share a stream.
-  return (base_seed + epoch * 1_000_003) & 0xFFFFFFFF
-
-
-def run_augument_epoch(
-  epoch: int,
-  dataset_location: str,
-  max_transform_strength: float = 1.0,
-  transformation_names: Sequence[str] | None = None,
-  base_seed: int | None = None,
-) -> int:
-  """
-  Load the base dataset, run one TrivialAugument pass, and save epoch output.
-
-  Intended for process-pool workers (spawn). Each call initializes its own tinygrad
-  device state. When base_seed is set, both `random` and `numpy.random` are seeded
-  per epoch so parallel workers do not emit identical augmentations.
-  """
-  if base_seed is not None:
-    epoch_seed = _epoch_rng_seed(base_seed, epoch)
-    seed_random(epoch_seed)
-    np.random.seed(epoch_seed)
-
-  transformations: list[TransformClass] | None = None
-  if transformation_names is not None:
-    unknown = [name for name in transformation_names if name not in TRANSFORMATIONS]
-    if len(unknown) > 0:
-      raise ValueError(f"unknown transformation(s): {', '.join(unknown)}")
-    transformations = [TRANSFORMATIONS[name] for name in transformation_names]
-
-  print(f"Generating dataset for epoch {epoch}...", flush=True)
-  dataset = TrivialAugument(
-    load_dataset(dataset_location),
-    lambda: random() * max_transform_strength,
-    transformations=transformations,
-  )
-  images, labels = dataset.augument()
-  print("Saving...", flush=True)
-  safe_save({"images": images, "labels": labels}, augumented_dataset_path(dataset_location, epoch))
-  print("Done.", flush=True)
-  return epoch
