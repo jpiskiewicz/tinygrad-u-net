@@ -12,7 +12,6 @@ from argparse import ArgumentParser, ArgumentTypeError
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from multiprocessing import get_context
 from random import getrandbits, random
-
 from tinygrad.nn.state import safe_save
 from tinygrad_unet.dataset import (
   TRAIN_DATASET,
@@ -65,7 +64,6 @@ if __name__ == "__main__":
   argument_parser.add_argument("epochs", type=int)
   args = argument_parser.parse_args()
   if args.max_transform_strength < 0: argument_parser.error("max transform strength must be >= 0")
-
   epochs = int(args.epochs)
   epoch_list = list(range(args.start_epoch, epochs + 1))
   workers = default_workers(len(epoch_list)) if args.workers is None else min(args.workers, max(len(epoch_list), 1))
