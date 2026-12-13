@@ -4,10 +4,6 @@
 This script runs in the background at the same time the train script runs
 and performs TrivialAugument on the input dataset.
 It saves it then in the location from which the train script picks it up.
-
-Epochs are independent, so they can be generated in parallel with a process pool.
-Within-epoch work stays sequential: TrivialAugument uses tinygrad Device / TinyJit
-state that is not safe to share across threads or fork.
 """
 
 from __future__ import annotations
