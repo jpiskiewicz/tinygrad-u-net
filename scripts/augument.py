@@ -7,7 +7,6 @@ It saves it then in the location from which the train script picks it up.
 """
 
 from __future__ import annotations
-
 import os
 from argparse import ArgumentParser, ArgumentTypeError
 from concurrent.futures import ProcessPoolExecutor, as_completed
