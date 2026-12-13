@@ -101,8 +101,9 @@ def apply_image_transform_to_float16(transform_name: str, strength: float, image
   out_img, out_mask = transform.apply(Image.fromarray(image_u8), Image.fromarray(mask_u8))
   out_img = out_img.resize((SIZE, SIZE), Image.Resampling.BICUBIC)
   out_mask = out_mask.resize((SIZE, SIZE), Image.Resampling.NEAREST)
-  img_f = (np.asarray(out_img, dtype=np.float32) / 255.0).astype(np.float16)
-  mask_f = (np.asarray(out_mask, dtype=np.float32) / 255.0).astype(np.float16)
+  scale = np.float16(1) / np.float16(255)
+  img_f = np.asarray(out_img, dtype=np.float16) * scale
+  mask_f = np.asarray(out_mask, dtype=np.float16) * scale
   return img_f, mask_f
 
 
