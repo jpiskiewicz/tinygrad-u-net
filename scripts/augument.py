@@ -6,23 +6,13 @@ and performs TrivialAugument on the input dataset.
 It saves it then in the location from which the train script picks it up.
 """
 
-from __future__ import annotations
-import os
+from tinygrad_unet.dataset import TRAIN_DATASET, TRANSFORMATIONS, TransformClass, load_dataset, TrivialAugument, augumented_dataset_path, run_augument_epoch
+from tinygrad.nn.state import safe_save
 from argparse import ArgumentParser, ArgumentTypeError
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from multiprocessing import get_context
 from random import getrandbits, random
-from tinygrad.nn.state import safe_save
-from tinygrad_unet.dataset import (
-  TRAIN_DATASET,
-  TRANSFORMATIONS,
-  TransformClass,
-  TrivialAugument,
-  augumented_dataset_path,
-  load_dataset,
-  run_augument_epoch,
-)
-
+import os
 
 def parse_transformations(value: str) -> list[TransformClass]:
   names = [name.strip() for name in value.split(",") if name.strip()]
@@ -55,12 +45,7 @@ if __name__ == "__main__":
   argument_parser.add_argument("-s", "--start-epoch", type=int, default=2)
   argument_parser.add_argument("-m", "--max-transform-strength", type=float, default=1.0, help="Sample each transform's strength uniformly from [0, this value]. 1 is the historical maximum.")
   argument_parser.add_argument("-t", "--transformations", type=parse_transformations, help=f"Comma-separated list of enabled transformations ({', '.join(TRANSFORMATIONS)}). Defaults to all.")
-  argument_parser.add_argument(
-    "-w", "--workers",
-    type=parse_workers,
-    default=None,
-    help="Process-pool size for parallel epoch generation (spawn). Default: min(CPU count, epoch count). Use 1 for the original sequential behavior.",
-  )
+  argument_parser.add_argument("-w", "--workers", type=parse_workers, default=None, help="Process-pool size for parallel epoch generation (spawn). Default: min(CPU count, epoch count). Use 1 for the original sequential behavior.")
   argument_parser.add_argument("epochs", type=int)
   args = argument_parser.parse_args()
   if args.max_transform_strength < 0: argument_parser.error("max transform strength must be >= 0")
