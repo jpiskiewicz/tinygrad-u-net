@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import math
 from abc import ABC, abstractmethod
-from typing import final, override
+from typing import final, override, NamedTuple
 
 import numpy as np
 from PIL import Image
@@ -123,7 +123,13 @@ def init_image_worker(images_shm_name: str, labels_shm_name: str, count: int) ->
   _BASE_SHM_NAMES = (images_shm_name, labels_shm_name)
 
 
-def image_worker_job(job: tuple[int, int, str, float, str, int]) -> tuple[int, int, str | None]:
+class ImageWorkerJobResult(NamedTuple):
+  epoch: int
+  sample: int
+  error: str | None
+
+
+def image_worker_job(job: tuple[int, int, str, float, str, int]) -> ImageWorkerJobResult:
   """Apply one image transform into the epoch result shared memory. Returns (epoch, sample, error)."""
   from multiprocessing import shared_memory
   epoch, sample, transform_name, strength, result_shm_name, count = job
@@ -137,6 +143,6 @@ def image_worker_job(job: tuple[int, int, str, float, str, int]) -> tuple[int, i
     images[sample] = out_img
     labels[sample] = out_mask
     result_shm.close()
-    return epoch, sample, None
+    return ImageWorkerJobResult(epoch, sample, None)
   except Exception as exc:
-    return epoch, sample, f"{type(exc).__name__}: {exc}"
+    return ImageWorkerJobResult(epoch, sample, f"{type(exc).__name__}: {exc}")

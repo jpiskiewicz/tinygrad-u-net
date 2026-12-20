@@ -7,7 +7,7 @@ It saves it then in the location from which the train script picks it up.
 """
 
 from tinygrad_unet.dataset import TRAIN_DATASET, TRANSFORMATIONS, TransformClass
-from tinygrad_unet.dataset.augument_pipeline import default_workers, run_augument_pipeline
+from tinygrad_unet.dataset.augument_pipeline import run_augument_pipeline
 from argparse import ArgumentParser, ArgumentTypeError
 
 def parse_transformations(value: str) -> list[TransformClass]:
@@ -40,13 +40,13 @@ if __name__ == "__main__":
   argument_parser.add_argument("epochs", type=int)
   args = argument_parser.parse_args()
   if args.max_transform_strength < 0: argument_parser.error("max transform strength must be >= 0")
-  workers = default_workers() if args.workers is None else args.workers
+  workers = os.cpu_count() if args.workers is None else args.workers
   run_augument_pipeline(
     dataset_location=args.dataset_location,
     start_epoch=args.start_epoch,
     epochs=int(args.epochs),
+    workers=workers,
     max_transform_strength=args.max_transform_strength,
     transformations=args.transformations,
-    workers=workers,
   )
-  print(f"TrivialAugument script completed. Dataset is ready for {int(args.epochs)} epochs.")
+  print(f"Dataset augumentation completed. Dataset is ready for {int(args.epochs)} epochs.")
