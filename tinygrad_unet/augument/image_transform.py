@@ -31,7 +31,7 @@ class Rotate(ImageTransform):
     new_h = int(math.ceil(w * sin_a + h * cos_a))
 
     # Perform the rotation with expansion (transparent fill for corners)
-    rotated = image.rotate(angle, resample=Image.BICUBIC, expand=True)
+    rotated = image.rotate(angle, resample=Image.Resampling.BICUBIC, expand=True)
 
     width_is_longer = w >= h
     side_long, side_short = (w, h) if width_is_longer else (h, w)

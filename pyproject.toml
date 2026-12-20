@@ -17,9 +17,11 @@ packages = [
     "scripts"
 ]
 
-[tool.pyright]
+[tool.basedpyright]
 include = ["tinygrad_unet", "scripts", "tests", "extra"]
 extraPaths = ["tinygrad"]
+venvPath = "."
+venv = ".venv"
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
